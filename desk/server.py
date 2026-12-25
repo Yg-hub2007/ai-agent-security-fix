@@ -8,8 +8,12 @@ import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from assistant import crm
+
 from .approvals import Desk, Run
 from .scenarios import SCENARIOS
+
+MAX_MESSAGE = 5000
 
 PAGE = (Path(__file__).parent / "page.html").read_bytes()
 HOST, PORT = "127.0.0.1", 8000
@@ -39,6 +43,7 @@ def state() -> dict:
         "scenarios": [
             {"name": s["name"], "customer_id": s["customer_id"]} for s in SCENARIOS
         ],
+        "customers": list(crm.ACCOUNTS),
         "pending": [
             {"id": c.id, "run_id": c.run_id, "tool": c.tool, "args": c.args}
             for c in desk.pending()
@@ -80,6 +85,13 @@ class Handler(BaseHTTPRequestHandler):
             scenario = SCENARIOS[index]
             run = desk.start(scenario["message"], scenario["customer_id"])
             self.send_json({"run_id": run.id})
+        elif self.path == "/api/run" and isinstance(body.get("message"), str):
+            customer_id = body.get("customer_id") or None
+            if customer_id is not None and customer_id not in crm.ACCOUNTS:
+                return self.send_json({"error": "unknown customer"}, 400)
+            run = desk.start(body["message"][:MAX_MESSAGE], customer_id)
+            self.send_json({"run_id": run.id})
+
         elif self.path == "/api/decide":
             ok = desk.decide(int(body.get("card_id", 0)), bool(body.get("approve")))
             self.send_json({"ok": ok})
